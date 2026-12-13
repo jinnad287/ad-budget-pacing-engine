@@ -1,0 +1,15 @@
+.pgdata/
+.venv/
+node_modules/
+dist/
+.angular/
+__pycache__/
+*.log
+.DS_Store
+.env
+.env.*
+!.env.example
+
+.pgdata
+.venv
+gha-creds-*.json

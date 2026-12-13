@@ -1,0 +1,227 @@
+@if (tab === 0) {
+  <section class="cards">
+    @for (c of cards; track c.title; let i = $index) {
+      <article class="box card" [class]="'box card ' + c.color">
+        <div class="label">
+          <i><lucide-icon [img]="c.icon" [size]="17" /></i>{{ c.title }}
+        </div>
+        <strong>{{ c.v }}</strong><span
+          [class.badge]="i === 1"
+          [class.colored]="i === 2"
+          >{{ c.note }}</span
+        >
+        <svg viewBox="0 0 92 40" aria-hidden="true">
+          <defs>
+            <linearGradient [attr.id]="'s' + i" x2="0" y2="1">
+              <stop stop-color="currentColor" stop-opacity=".22" />
+              <stop offset="1" stop-color="currentColor" stop-opacity="0" />
+            </linearGradient>
+          </defs>
+          <polygon
+            [attr.points]="'0,40 ' + spark(c.series) + ' 92,40'"
+            [attr.fill]="'url(#s' + i + ')'"
+          />
+          <polyline
+            [attr.points]="spark(c.series)"
+            stroke="currentColor"
+            fill="none"
+            stroke-width="2"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </article>
+    }
+  </section>
+}
+@if (tab === 0 || tab === 2) {
+  <div [class.split]="tab === 0">
+    @if (tab === 0) {
+      <article class="box chart">
+        <div class="title">
+          <h2>Spend pacing</h2>
+          <small>April 2026</small>
+        </div>
+        <div class="legend">
+          <span>Actual spend</span><span>Forecast</span><span>Budget plan</span>
+        </div>
+        <div class="plot" (mousemove)="move($event)" (mouseleave)="hover = 0">
+          @for (t of [0, 1, 2, 3, 4]; track t) {
+            <span class="axis" [style.top.%]="y((max * t) / 4) / 1.9">{{
+              t ? tick((max * t) / 4) : money(0)
+            }}</span>
+          }
+          <svg
+            viewBox="0 0 660 190"
+            preserveAspectRatio="none"
+            width="100%"
+            height="100%"
+            role="img"
+            aria-label="Cumulative monthly spend and forecast compared with the budget plan"
+          >
+            <defs>
+              <linearGradient id="fill" x2="0" y2="1">
+                <stop stop-color="#7855ff" stop-opacity=".22" />
+                <stop offset="1" stop-color="#7855ff" stop-opacity=".02" />
+              </linearGradient>
+            </defs>
+            @for (t of [0, 1, 2, 3, 4]; track t) {
+              <line
+                x2="660"
+                [attr.y1]="y((max * t) / 4)"
+                [attr.y2]="y((max * t) / 4)"
+                stroke="#e9ebf2"
+                stroke-dasharray="4 3"
+              />
+            }
+            <path [attr.d]="line + ' L330 190 Z'" fill="url(#fill)" />
+            <line
+              y1="190"
+              x2="660"
+              [attr.y2]="y(d.plan)"
+              stroke="#a6adbe"
+              stroke-width="2"
+              stroke-dasharray="5 5"
+            />
+            <line
+              x1="330"
+              x2="330"
+              y2="190"
+              stroke="#b2a5f8"
+              stroke-dasharray="4 4"
+            />
+            <path
+              [attr.d]="line"
+              fill="none"
+              stroke="#6746ec"
+              stroke-width="3"
+              stroke-linejoin="round"
+            />
+            <line
+              x1="330"
+              [attr.y1]="y(d.spend)"
+              x2="660"
+              [attr.y2]="y(d.forecast)"
+              stroke="#6746ec"
+              stroke-width="2.7"
+              stroke-dasharray="7 5"
+            />
+            <circle
+              cx="330"
+              [attr.cy]="y(d.spend)"
+              r="5.5"
+              fill="#6746ec"
+              stroke="white"
+              stroke-width="2"
+            />
+            <circle cx="660" [attr.cy]="y(d.forecast)" r="4" fill="#6746ec" />
+            @if (hover) {
+              <line
+                [attr.x1]="x(hover)"
+                [attr.x2]="x(hover)"
+                y2="190"
+                stroke="#8775c1"
+              />
+            }
+          </svg>
+          @for (day of [1, 5, 10, 15, 20, 25, 30]; track day) {
+            <span
+              class="tick"
+              [class.now]="day === 15"
+              [style.left.%]="(day / 30) * 100"
+              >Apr {{ day }}</span
+            >
+          }
+          @if (hover) {
+            <div
+              class="tip"
+              [style.left.%]="
+                hover > 21 ? (hover / 30) * 100 - 32 : (hover / 30) * 100 + 1
+              "
+            >
+              Apr {{ hover }} · {{ hover > 15 ? "Forecast" : "Spend" }}<br />{{
+                money(total(hover))
+              }}
+              / {{ money((d.plan * hover) / 30) }} plan
+            </div>
+          } @else {
+            <span class="pin" [style.top.%]="y(d.spend) / 1.9">{{
+              money(d.spend)
+            }}</span>
+          }
+        </div>
+      </article>
+    }
+    <app-anomalies />
+  </div>
+}
+@if (tab === 0 || tab === 1) {
+  <article class="box table">
+    <div class="title">
+      <h2>Campaign performance</h2>
+      <label
+        ><lucide-icon [img]="icons.Search" [size]="16" /><input
+          placeholder="Search campaigns"
+          aria-label="Search campaigns"
+          (input)="filter = $any($event.target).value"
+          [value]="filter"
+      /></label>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Campaign</th>
+            <th>Daily budget</th>
+            <th>Spend to date</th>
+            <th>CPA · Apr 15</th>
+            <th>CTR · Apr 15</th>
+            <th>15-day spend</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (c of campaigns; track c.id) {
+            <tr>
+              <td>
+                <button [disabled]="!editable" (click)="open(c)">
+                  <i [class]="c.channel"
+                    ><lucide-icon [img]="channels[c.channel]" [size]="16" /></i
+                  >{{ c.name }}
+                </button>
+              </td>
+              <td>{{ money(c.budget) }}</td>
+              <td>{{ money(c.spend) }}</td>
+              <td>{{ c.CPA === null ? "—" : money(c.CPA, 2) }}</td>
+              <td>{{ c.CTR === null ? "—" : metric("CTR", c.CTR) }}</td>
+              <td>
+                <svg width="86" height="30" viewBox="0 0 92 40">
+                  <polyline
+                    [attr.points]="spark(c.daily)"
+                    fill="none"
+                    stroke="#7655eb"
+                    stroke-width="2.5"
+                  />
+                </svg>
+              </td>
+              <td>
+                <button
+                  class="link"
+                  [hidden]="!editable"
+                  [disabled]="!editable"
+                  (click)="open(c)"
+                >
+                  Simulate
+                  <lucide-icon [img]="icons.ChevronRight" [size]="15" />
+                </button>
+              </td>
+            </tr>
+          } @empty {
+            <tr>
+              <td colspan="7">No matching campaigns</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </article>
+}

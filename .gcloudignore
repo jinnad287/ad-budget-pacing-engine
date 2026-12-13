@@ -1,0 +1,12 @@
+.git
+.github
+.env
+.env.*
+.pgdata
+.venv
+**/node_modules
+**/dist
+**/.angular
+**/__pycache__
+*.log
+gha-creds-*.json

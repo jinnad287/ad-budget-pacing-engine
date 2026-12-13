@@ -1,0 +1,67 @@
+name: AdPulse
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: adpulse
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: adpulse_test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U adpulse -d adpulse_test" --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgresql+psycopg://adpulse:ci-only@localhost:5432/adpulse_test
+      JWT_SECRET: test-only-signing-key-for-isolated-ci-database
+      POSTGRES_PASSWORD: ci-only
+      RUN_DB_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -r backend/requirements.txt
+      - run: |
+          python db/seed.py
+          uvicorn main:app --app-dir mock-ads-api --port 8001 &
+          curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:8001/openapi.json >/dev/null
+          python -m unittest discover -s backend/tests -v
+          python -m backend.benchmark
+      - run: npm --prefix frontend ci && npm --prefix frontend run build
+      - run: docker compose config -q && docker build -t adpulse:test .
+  deploy:
+    needs: test
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    environment: cloud-run
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOYER }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Deploy private demo
+        env:
+          PROJECT: ${{ vars.GCP_PROJECT }}
+          REGION: ${{ vars.GCP_REGION }}
+          INSTANCE: ${{ vars.CLOUD_SQL_INSTANCE }}
+          SERVICE_ACCOUNT: ${{ vars.RUNTIME_ACCOUNT }}
+        run: |
+          gcloud run deploy adpulse --source . --project "$PROJECT" --region "$REGION" \
+            --no-allow-unauthenticated --service-account "$SERVICE_ACCOUNT" \
+            --set-cloudsql-instances "$INSTANCE" --min-instances 1 --max-instances 1 \
+            --no-cpu-throttling --set-secrets DATABASE_URL=adpulse-db:latest,JWT_SECRET=adpulse-jwt:latest --quiet

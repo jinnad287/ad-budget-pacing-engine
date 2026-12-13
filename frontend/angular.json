@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "cli": { "analytics": false },
+  "projects": {
+    "adpulse": {
+      "projectType": "application",
+      "root": "",
+      "sourceRoot": "src",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "src/main.ts",
+            "index": "src/index.html",
+            "styles": ["src/style.css"],
+            "tsConfig": "tsconfig.json",
+            "outputPath": "dist/adpulse"
+          }
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "options": { "buildTarget": "adpulse:build" }
+        }
+      }
+    }
+  }
+}

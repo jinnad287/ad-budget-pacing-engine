@@ -1,0 +1,96 @@
+<article class="box alerts">
+  <div class="title">
+    <h2>
+      {{ tab ? "Anomaly alerts · Apr 15" : "Anomaly alerts" }}
+      <b>{{ d.alerts.length }}</b>
+    </h2>
+    @if (!tab) {
+      <button class="link" (click)="go(2)">
+        View all <lucide-icon [img]="icons.ArrowRight" [size]="15" />
+      </button>
+    }
+  </div>
+  @if (tab) {
+    <p>
+      Compared with the previous 7 days · Select an alert to inspect the
+      baseline and preview a change.
+    </p>
+  }
+  @for (a of d.alerts; track a.id + a.metric) {
+    <button
+      class="alert"
+      (click)="inspect(a)"
+      [class]="a.metric === 'CPA' ? 'alert red' : 'alert orange'"
+    >
+      <i
+        ><lucide-icon
+          [img]="a.z > 0 ? icons.TrendingUp : icons.TrendingDown"
+          [size]="19"
+      /></i>
+      <div>
+        <strong
+          >{{ a.metric }} {{ a.z > 0 ? "spike" : "drop" }}
+          <span class="colored"
+            >{{ a.z > 0 ? "+" : "" }}{{ delta(a) }}</span
+          ></strong
+        >
+        <p>{{ a.name }}</p>
+      </div>
+      @if (tab) {
+        <span
+          >{{ metric(a.metric, a.baseline) }} →
+          {{ metric(a.metric, a.value) }}</span
+        >
+      }
+      <lucide-icon class="arrow" [img]="icons.ChevronRight" [size]="17" />
+    </button>
+  } @empty {
+    <p class="empty">No anomalies detected on April 15.</p>
+  }
+  @if (!tab) {
+    <small>Compared with the previous 7 days</small>
+  }
+</article>
+@if (alert) {
+  <div class="overlay" (click)="close()">
+    <section
+      class="dialog box"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Campaign review"
+      (click)="$event.stopPropagation()"
+    >
+      <button class="close" aria-label="Close" (click)="close()">
+        <lucide-icon [img]="icons.X" [size]="20" />
+      </button>
+      @if (alert; as a) {
+        <h2>{{ a.metric }} {{ a.z > 0 ? "spike" : "drop" }}</h2>
+        <p>{{ a.name }} · Apr 15</p>
+        <div class="summary">
+          {{ metric(a.metric, a.baseline) }} → {{ metric(a.metric, a.value) }}
+          <p>7-day average vs April 15 · Z-score {{ a.z.toFixed(2) }}</p>
+        </div>
+        <p>
+          {{
+            a.metric === "CPA"
+              ? "Check recent conversion delays and promotions before
+      reducing the budget."
+              : a.metric === "CTR"
+                ? "Review changes in audience mix and
+      creative performance."
+                : "Check for changes in keyword mix or auction
+      competition."
+          }}
+        </p>
+        <button
+          class="primary"
+          [hidden]="!editable"
+          [disabled]="!editable"
+          (click)="investigate(a)"
+        >
+          Simulate budget
+        </button>
+      }
+    </section>
+  </div>
+}

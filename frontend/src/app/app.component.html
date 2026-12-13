@@ -1,0 +1,125 @@
+<div
+  class="shell"
+  (document:keydown.escape)="close(); drawer = menu = false"
+  (click)="menu = false"
+>
+  @if (drawer) {
+    <button
+      aria-label="Close navigation"
+      class="shade"
+      (click)="drawer = false"
+    ></button>
+  }
+  <aside [class.visible]="drawer">
+    <strong class="logo"
+      ><i><lucide-icon [img]="icons.Activity" [size]="24" /></i>AdPulse</strong
+    >
+    <small>WORKSPACE</small>
+    @for (group of areas; track group.title) {
+      <a
+        [class.focus]="group === area"
+        [routerLink]="'/' + group.links[0][0]"
+        (click)="drawer = false; close()"
+        ><lucide-icon [img]="group.icon" [size]="18" />{{ group.title }}</a
+      >
+    }
+    <div class="profile">
+      <span class="demo">{{ api.auth.role() }} · Demo</span>
+      <p>{{ api.auth.user()?.email }}</p>
+      <button (click)="logout()" [disabled]="api.busy()">
+        <lucide-icon [img]="LogOut" [size]="16" />Sign out
+      </button>
+    </div>
+  </aside>
+  <div class="stage">
+    <header class="topline">
+      <button class="hamb" aria-label="Open navigation" (click)="drawer = true">
+        <lucide-icon [img]="Menu" />
+      </button>
+      <strong>{{ area.title }}</strong>
+      @if (api.data()) {
+        <div class="switch">
+          <button
+            [disabled]="api.busy()"
+            (click)="$event.stopPropagation(); menu = !menu"
+            [attr.aria-expanded]="menu"
+          >
+            {{ d.name }}<lucide-icon [img]="icons.ChevronDown" [size]="16" />
+          </button>
+          @if (menu) {
+            <div class="menu box">
+              @for (a of api.accounts(); track a.id) {
+                <button (click)="api.load(a.id)">
+                  {{ a.name }}
+                  @if (api.account() === a.id) {
+                    ✓
+                  }
+                </button>
+              }
+            </div>
+          }
+        </div>
+        <a routerLink="/notifications" aria-label="Notifications"
+          ><lucide-icon [img]="Bell" [size]="19"
+        /></a>
+      }
+    </header>
+    <div class="subnav">
+      @for (l of area.links; track l[0]) {
+        <a
+          [routerLink]="'/' + l[0]"
+          routerLinkActive="chosen"
+          (click)="close()"
+          >{{ l[1] }}</a
+        >
+      }
+    </div>
+    <main class="wrap">
+      @if (api.error()) {
+        <p role="alert">{{ api.error() }}</p>
+      }
+      @if (!api.data()) {
+        @if (api.error()) {
+          <button (click)="api.load()">Retry</button>
+        } @else {
+          Loading account…
+        }
+      } @else {
+        @if (page === "dashboard") {
+          <section class="heading">
+            <div>
+              <h1>{{ d.name }}</h1>
+              <p>
+                {{ d.currency }} · {{ d.zone.replace("_", " ") }} ·
+                {{ d.campaigns.length }} campaigns
+              </p>
+            </div>
+            <div class="tools">
+              <a
+                class="date"
+                routerLink="/campaigns"
+                title="Compare a custom range"
+                ><lucide-icon [img]="icons.CalendarDays" [size]="16" />Apr 1 –
+                15, 2026</a
+              >
+              @if (editable) {
+                <button class="primary" (click)="open()">
+                  <lucide-icon [img]="icons.FlaskConical" [size]="17" />Simulate
+                  budget
+                </button>
+              }
+            </div>
+          </section>
+        }
+        <router-outlet />
+        @if (api.selected()) {
+          <app-rules [modal]="true" />
+        }
+        <footer>
+          AdPulse · Synthetic reporting through April 15, 2026 · Budget updates
+          stay in the demo
+        </footer>
+      }
+    </main>
+  </div>
+</div>

@@ -1,0 +1,792 @@
+<section class="heading">
+  <div>
+    <h1>{{ title }}</h1>
+    <p>
+      {{
+        key === "portfolio"
+          ? "All accessible accounts · April 1–15, 2026"
+          : d.name + " · " + d.currency + " · " + d.zone.replace("_", " ")
+      }}
+    </p>
+  </div>
+  @if (period) {
+    <form
+      class="tools"
+      (submit)="$event.preventDefault(); dates(from.value, to.value)"
+    >
+      <input
+        type="date"
+        min="2026-01-16"
+        max="2026-04-15"
+        aria-label="Start date"
+        #from
+        [value]="start"
+        required
+      />
+      <span>to</span>
+      <input
+        type="date"
+        min="2026-01-16"
+        max="2026-04-15"
+        aria-label="End date"
+        #to
+        [value]="end"
+        required
+      />
+      <button
+        type="button"
+        class="primary"
+        (click)="dates(from.value, to.value)"
+        [disabled]="pending()"
+      >
+        Compare
+      </button>
+    </form>
+  }
+</section>
+@if (failure()) {
+  <p role="alert">{{ failure() }}</p>
+}
+@if (message()) {
+  <p class="confirmed">{{ message() }}</p>
+}
+@if (pending()) {
+  <p class="working">Loading…</p>
+}
+@if (key === "portfolio") {
+  <section class="tiles">
+    <div class="box">
+      <small>Advertisers</small><strong>{{ accounts().length }}</strong>
+      <p>In your organization</p>
+    </div>
+    <div class="box">
+      <small>Projected over plan</small><strong>{{ over }}</strong>
+      <p>At current spend velocity</p>
+    </div>
+    <div class="box">
+      <small>Active anomalies</small><strong>{{ alerts }}</strong>
+      <p>Compared with the prior week</p>
+    </div>
+  </section>
+  <article class="box table">
+    <div class="title">
+      <h2>Accounts to review</h2>
+      <small>Highest alert count first</small>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Advertiser</th>
+            <th>Spent</th>
+            <th>Monthly plan</th>
+            <th>Pacing</th>
+            <th>Forecast</th>
+            <th>Alerts</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (p of accounts(); track p.id) {
+            <tr>
+              <td>
+                <button class="link" (click)="change(p.id)">
+                  {{ p.name }} →
+                </button>
+                <p>{{ p.currency }}</p>
+              </td>
+              <td>{{ amount(p.spend, p.currency) }}</td>
+              <td>{{ amount(p.plan, p.currency) }}</td>
+              <td>
+                <span
+                  [class]="
+                    p.ratio > 1.1
+                      ? 'badge red'
+                      : p.ratio < 0.9
+                        ? 'badge orange'
+                        : 'badge green'
+                  "
+                  >{{ pct(p.ratio) }} · {{ p.status }}</span
+                >
+                <div class="meter">
+                  <div [style.width.%]="p.ratio * 66.67"></div>
+                </div>
+              </td>
+              <td>{{ amount(p.forecast, p.currency) }}</td>
+              <td>{{ p.alerts }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </article>
+} @else if (info(); as x) {
+  @if (key === "campaigns" || key === "details") {
+    <div class="title space">
+      <p>
+        {{
+          x.previousStart
+            ? "Compared with " + x.previousStart + " to " + x.previousEnd
+            : "Earlier comparison period unavailable"
+        }}
+        · {{ money(x.settings.value) }} assumed per conversion
+      </p>
+      @if (key === "details") {
+        <select
+          aria-label="Campaign"
+          (change)="id = +$any($event.target).value"
+        >
+          @for (item of x.campaigns; track item.id) {
+            <option [value]="item.id" [selected]="item.id === c.id">
+              {{ item.name }}
+            </option>
+          }
+        </select>
+      }
+    </div>
+    <div class="tiles four">
+      @for (m of metrics; track m[0]) {
+        <div class="box">
+          <small>{{ m[1] }}</small><strong>{{
+            format(m[0], summary[m[0]])
+          }}</strong>
+          @if (summary.previous; as prev) {
+            <p>Prior {{ format(m[0], prev[m[0]]) }}</p>
+          }
+        </div>
+      }
+    </div>
+    <article class="box table">
+      <div class="title">
+        <h2>{{ key === "campaigns" ? "Performance by campaign" : c.name }}</h2>
+        @if (key === "campaigns") {
+          <input
+            placeholder="Search campaigns"
+            aria-label="Search campaigns"
+            (input)="search = $any($event.target).value.toLowerCase()"
+          />
+        } @else if (editable) {
+          <button
+            class="link"
+            (click)="open(d.campaigns[x.campaigns.indexOf(c)])"
+          >
+            Simulate budget
+          </button>
+        }
+      </div>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>{{ key === "campaigns" ? "Campaign" : "Date" }}</th>
+              <th>Spend</th>
+              <th>Clicks</th>
+              <th>Conversions</th>
+              <th>Est. revenue</th>
+              <th>Est. ROAS</th>
+              <th>CVR</th>
+            </tr>
+          </thead>
+          <tbody>
+            @if (key === "campaigns") {
+              @for (item of x.campaigns; track item.id) {
+                @if (
+                  (item.name + item.channel).toLowerCase().includes(search)
+                ) {
+                  <tr>
+                    <td>
+                      <a
+                        class="link"
+                        routerLink="/details"
+                        [queryParams]="{ id: item.id }"
+                        >{{ item.name }}</a
+                      >
+                      <p>{{ item.channel }}</p>
+                    </td>
+                    <td>{{ money(item.spend) }}</td>
+                    <td>{{ item.clicks }}</td>
+                    <td>{{ item.conversions | number: "1.0-2" }}</td>
+                    <td>{{ money(item.revenue) }}</td>
+                    <td>{{ format("roas", item.roas) }}</td>
+                    <td>{{ format("cvr", item.cvr) }}</td>
+                  </tr>
+                }
+              }
+            } @else {
+              @for (day of c.days; track day.day) {
+                <tr>
+                  <td>{{ day.day }}</td>
+                  <td>{{ money(day.spend) }}</td>
+                  <td>{{ day.clicks }}</td>
+                  <td>{{ day.conversions | number: "1.0-2" }}</td>
+                  <td>{{ money(day.revenue) }}</td>
+                  <td>{{ format("roas", day.roas) }}</td>
+                  <td>{{ format("cvr", day.cvr) }}</td>
+                </tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+    </article>
+  }
+  @if (key === "anomalies" || key === "diagnosis") {
+    <p class="space">
+      As of {{ x.end }} · Alerts use the prior seven daily observations. Driver
+      comparisons use pooled weekly totals and indicate possible causes.
+    </p>
+    @for (alert of x.alerts; track alert.id + alert.metric) {
+      <article class="box item">
+        <div class="title">
+          <h2>{{ alert.name }} · {{ alert.metric }}</h2>
+          <span class="badge red">Z {{ alert.z.toFixed(2) }}</span>
+        </div>
+        <p>
+          {{ metric(alert.metric, alert.baseline) }} average →
+          {{ metric(alert.metric, alert.value) }} · {{ delta(alert) }} change
+        </p>
+        @if (key === "diagnosis") {
+          <div class="drivers">
+            @for (f of alert.factors; track f.metric) {
+              <div>
+                <small>{{ f.metric }}</small>
+                <h3>
+                  {{ f.prior | number: "1.0-2" }} →
+                  {{ f.current | number: "1.0-2" }} ({{
+                    f.delta | number: "1.0-1"
+                  }}%)
+                </h3>
+              </div>
+            }
+          </div>
+          <p>
+            {{
+              alert.metric === "CPA"
+                ? "CPA = CPC ÷ conversion rate (fraction)"
+                : alert.metric === "CTR"
+                  ? "CTR = clicks ÷ impressions × 100"
+                  : "CPC = spend ÷ clicks"
+            }}. {{ alert.advice }}
+          </p>
+          <a class="link" routerLink="/details" [queryParams]="{ id: alert.id }"
+            >Inspect daily metrics →</a
+          >
+        } @else {
+          <a class="link" routerLink="/diagnosis">Investigate drivers →</a>
+        }
+      </article>
+    } @empty {
+      <article class="box">
+        No scores crossed the threshold. Seven prior complete days are required.
+      </article>
+    }
+  }
+  @if (key === "recommendations") {
+    @for (rec of x.recommendations; track $index) {
+      <article class="box item">
+        <h2>{{ rec.title }}</h2>
+        <p>{{ rec.detail }}</p>
+      </article>
+    }
+    <a class="link" routerLink="/optimizer">Explore reallocation →</a>
+  }
+  @if (key === "optimizer") {
+    <article class="box item">
+      <div class="title">
+        <h2>{{ money(totalBudget, 2) }} daily budget preserved</h2>
+        <strong
+          >+{{ totalGain | number: "1.2-2" }} modeled conversions / day</strong
+        >
+      </div>
+      <p>
+        Maximize conversions at observed conversions per unit of spend, assuming
+        full budget use and constant efficiency. Campaigns with fewer than 30
+        clicks stay fixed. Estimates only.
+      </p>
+      <div class="range">
+        Maximum change per campaign <strong>±{{ cap.value }}%</strong>
+      </div>
+      <input
+        #cap
+        type="range"
+        min="1"
+        max="30"
+        [value]="limit"
+        aria-label="Maximum budget change"
+        (input)="limit = +cap.value"
+        (change)="dates(start, end, +cap.value)"
+        [disabled]="pending()"
+      />
+    </article>
+    <article class="box table">
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Campaign</th>
+              <th>Current</th>
+              <th>Proposed</th>
+              <th>Change</th>
+              <th>Est. conversions Δ</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of x.allocations; track row.name) {
+              <tr>
+                <td>{{ row.name }}</td>
+                <td>{{ money(row.before, 2) }}</td>
+                <td>{{ money(row.after, 2) }}</td>
+                <td>{{ money(row.after - row.before, 2) }}</td>
+                <td>{{ row.gain | number: "1.2-2" }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </article>
+  }
+  @if (key === "playground") {
+    <div class="split">
+      <article class="box">
+        <div class="title">
+          <h2>Scenario assumptions</h2>
+          <button class="link" (click)="scenario = [0, 0, 0]">Reset</button>
+        </div>
+        @for (s of sliders; track s; let i = $index) {
+          <div class="range">
+            {{ s }}<strong>{{ scenario[i] }}%</strong>
+          </div>
+          <input
+            type="range"
+            [attr.aria-label]="s"
+            min="-50"
+            max="100"
+            [value]="scenario[i]"
+            (input)="scenario[i] = +$any($event.target).value"
+          />
+        }
+        <p>
+          Relative changes for the selected period. Assumes spend is achieved
+          and applies the new conversion rate to modeled clicks.
+        </p>
+      </article>
+      <article class="box">
+        <h2>Modeled results</h2>
+        <div class="plotlabels"><span>Current</span><span>Modeled</span></div>
+        <small>Estimated conversions</small>
+        <div class="barpair">
+          <span
+            [style.width.%]="
+              (100 * x.summary.conversions) /
+              (forecast.conversions + x.summary.conversions || 1)
+            "
+          ></span>
+          <span
+            [style.width.%]="
+              (100 * forecast.conversions) /
+              (forecast.conversions + x.summary.conversions || 1)
+            "
+          ></span>
+        </div>
+        @for (
+          k of ["Spend", "Clicks", "Conversions", "Est. revenue"];
+          track k;
+          let i = $index
+        ) {
+          <div class="log">
+            <small>{{ k }}</small><strong
+              >{{
+                [
+                  money(x.summary.spend),
+                  x.summary.clicks,
+                  x.summary.conversions.toFixed(1),
+                  money(x.summary.revenue),
+                ][i]
+              }}
+              →
+              {{
+                [
+                  money(forecast.spend),
+                  forecast.clicks.toFixed(0),
+                  forecast.conversions.toFixed(1),
+                  money(forecast.revenue),
+                ][i]
+              }}</strong
+            >
+          </div>
+        }
+      </article>
+    </div>
+  }
+  @if (key === "backtest") {
+    @if (x.tests.length) {
+      <article class="box item">
+        <h2>Seven-day spend forecast · {{ x.tests.length }} rolling trials</h2>
+        <p>
+          Each trial predicts a complete week using only the previous seven
+          days. The comparison projects the last observed day across the week.
+        </p>
+        @if (x.tests.length > 1) {
+          <div class="plotlabels">
+            <span>Actual spend</span><span>Projected spend</span>
+          </div>
+          <svg
+            class="results"
+            viewBox="0 0 800 150"
+            preserveAspectRatio="none"
+            role="img"
+            aria-label="Historical versus predicted weekly spend"
+          >
+            <polyline
+              [attr.points]="curve('actual')"
+              stroke="#6245df"
+              stroke-width="3"
+              fill="none"
+            />
+            <polyline
+              [attr.points]="curve('predicted')"
+              stroke="#119578"
+              stroke-width="3"
+              stroke-dasharray="6 4"
+              fill="none"
+            />
+          </svg>
+          <div class="title">
+            <small>{{ x.tests[0].start }}</small
+            ><small>{{ x.tests[x.tests.length - 1].start }}</small>
+          </div>
+        }
+        <div class="drivers">
+          <div>
+            Mean absolute error
+            <h3>{{ money(errorAvg("error"), 2) }}</h3>
+          </div>
+          <div>
+            Last-day baseline
+            <h3>{{ money(errorAvg("naive"), 2) }}</h3>
+          </div>
+        </div>
+      </article>
+      <article class="box table">
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Held-out week</th>
+                <th>Predicted</th>
+                <th>Actual</th>
+                <th>Absolute error</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of x.tests; track row.start) {
+                <tr>
+                  <td>{{ row.start }} – {{ row.end }}</td>
+                  <td>{{ money(row.predicted) }}</td>
+                  <td>{{ money(row.actual) }}</td>
+                  <td>{{ money(row.error) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </article>
+    } @else {
+      <p>Choose at least one full week with seven earlier days of history.</p>
+    }
+  }
+  @if (key === "monitor" || key === "scheduled" || key === "reports") {
+    <article class="box item">
+      @if (key === "reports") {
+        <h2>Client performance review</h2>
+        <p>
+          Create a text report with period totals, estimated revenue, campaign
+          results and next steps. Saved reports are available to your account
+          team.
+        </p>
+        @if (editable) {
+          <button class="primary" (click)="generate()" [disabled]="pending()">
+            Generate report
+          </button>
+        }
+      } @else {
+        <div class="title">
+          <h2>
+            {{
+              kind === "sync"
+                ? "Mock reporting sync"
+                : "Automatic client reviews"
+            }}
+          </h2>
+          @if (admin && kind === "sync") {
+            <button
+              class="primary"
+              [disabled]="pending()"
+              (click)="update('/sync', {}, 'POST')"
+            >
+              Sync now
+            </button>
+          }
+        </div>
+        <p>
+          {{
+            kind === "sync"
+              ? "Refresh 90 days of mock campaign metrics. This invalidates earlier previews."
+              : "Save an April 1–15 report in this workspace on each run. No email is sent."
+          }}
+        </p>
+        <p>
+          {{
+            schedule
+              ? "Every " +
+                schedule.minutes +
+                " minutes · Next run " +
+                time(schedule.due)
+              : "Schedule off"
+          }}
+        </p>
+        @if (admin) {
+          <div class="tools space">
+            <select #freq aria-label="Frequency">
+              @for (option of choices; track option[0]) {
+                <option
+                  [value]="option[0]"
+                  [selected]="(schedule?.minutes ?? 0) === option[0]"
+                >
+                  {{ option[1] }}
+                </option>
+              }</select
+            ><button
+              class="primary"
+              [disabled]="pending()"
+              (click)="update('/schedules/' + kind + '/' + freq.value)"
+            >
+              Save schedule
+            </button>
+          </div>
+        }
+      }
+    </article>
+    @if (report()) {
+      <article class="box item">
+        <button class="link" (click)="download()">Download .txt ↓</button>
+        <pre>{{ report() }}</pre>
+      </article>
+    }
+    <article class="box table">
+      <div class="title">
+        <h2>Recent runs</h2>
+        <button class="link" (click)="refresh()">Refresh</button>
+      </div>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Started</th>
+              <th>Status</th>
+              <th>Details</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (j of jobs; track j.id) {
+              <tr>
+                <td>#{{ j.id }}</td>
+                <td>{{ time(j.started) }}</td>
+                <td>{{ j.status }}</td>
+                <td>{{ j.detail }}</td>
+                <td>
+                  @if (kind === "report" && j.status === "complete") {
+                    <button class="link" (click)="generate(j.id)">Open</button>
+                  }
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="5">No runs recorded for this account.</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </article>
+  }
+  @if (key === "google-ads" || key === "sheets") {
+    <article class="box item">
+      <h2>
+        {{
+          key === "google-ads"
+            ? "Read Google Ads performance"
+            : "Append campaign results to Google Sheets"
+        }}
+      </h2>
+      <p>
+        {{
+          key === "google-ads"
+            ? "Read the top 100 campaigns by spend over the last 30 days. Live results remain separate from synthetic data."
+            : "Append one row per demo campaign to the configured spreadsheet using the selected period. Repeated exports append new rows."
+        }}
+      </p>
+      @if (!admin) {
+        <p>Admin access required.</p>
+      } @else if (key === "google-ads" ? x.ads : x.sheets) {
+        <div class="tools space">
+          <input
+            #keyInput
+            type="password"
+            autocomplete="off"
+            placeholder="Integration operator key"
+          /><button
+            class="primary"
+            [disabled]="pending()"
+            (click)="connect(keyInput)"
+          >
+            {{ key === "google-ads" ? "Fetch campaigns" : "Append rows" }}
+          </button>
+        </div>
+      } @else {
+        <div class="summary">
+          Setup required
+          <p>
+            Configure the server OAuth credentials, operator key and account
+            mapping in the integration guide. The demo stays offline until
+            configured.
+          </p>
+        </div>
+      }
+      @if (google(); as live) {
+        @for (row of live; track $index) {
+          <div class="log">
+            <strong>{{ row.name }}</strong>{{ row.currency }}
+            {{ row.spend.toFixed(2) }} spent · {{ row.clicks }} clicks ·
+            {{ row.conversions }} conversions · {{ row.value }} conversion value
+          </div>
+        } @empty {
+          <p>No serving data returned.</p>
+        }
+      }
+    </article>
+  }
+  @if (key === "users") {
+    <article class="box">
+      <h2>Organization members</h2>
+      @if (admin) {
+        <p>
+          Changing a role updates access on the next API request. Sign in again
+          to refresh the role badge.
+        </p>
+        @for (u of x.members; track u.id) {
+          <div class="log">
+            <strong>{{ u.email }}</strong>
+            @if (u.email !== api.auth.user()?.email) {
+              <select #role aria-label="Member role">
+                @for (r of ["admin", "editor", "viewer"]; track r) {
+                  <option [selected]="u.role === r">{{ r }}</option>
+                }</select
+              ><button
+                class="link"
+                (click)="update('/users/' + u.id + '/' + role.value)"
+                [disabled]="pending()"
+              >
+                Save role
+              </button>
+            } @else {
+              You · {{ u.role }}
+            }
+          </div>
+        }
+      } @else {
+        <p>Only admins can manage organization roles.</p>
+      }
+    </article>
+  }
+  @if (key === "notifications") {
+    <article class="box">
+      <h2>Alerts and failed jobs</h2>
+      @for (n of notices; track n.key) {
+        <div class="log">
+          <div>
+            <strong>{{ n.title }}</strong>
+            <p>{{ n.detail }}</p>
+          </div>
+          @if (x.seen.includes(n.key)) {
+            <small>Read</small>
+          } @else {
+            <button class="link" (click)="update('/notices/' + n.key)">
+              Mark read
+            </button>
+          }
+        </div>
+      } @empty {
+        <p>No notifications for this account.</p>
+      }
+    </article>
+  }
+  @if (key === "settings") {
+    <article class="box item">
+      <h2>Account assumptions · {{ d.currency }}</h2>
+      <p>
+        Updates affect pacing, estimated revenue and alert filtering. They
+        invalidate all pending previews.
+      </p>
+      <form
+        class="prefs"
+        (submit)="
+          $event.preventDefault();
+          update('/settings', {
+            value: +value.value,
+            floor: +floor.value,
+            plan: +plan.value,
+          })
+        "
+      >
+        <label
+          >Monthly plan<input
+            #plan
+            type="number"
+            min="0.01"
+            step="0.01"
+            [value]="d.plan"
+            [disabled]="!admin"
+            required
+        /></label>
+        <label
+          >Revenue per conversion<input
+            #value
+            type="number"
+            min="0.01"
+            step="0.01"
+            [value]="x.settings.value"
+            [disabled]="!admin"
+            required
+        /></label>
+        <label
+          >Minimum daily spend for alerts<input
+            #floor
+            type="number"
+            min="0"
+            step="0.01"
+            [value]="x.settings.floor"
+            [disabled]="!admin"
+            required
+        /></label>
+        @if (admin) {
+          <button
+            type="button"
+            class="primary"
+            [disabled]="pending()"
+            (click)="
+              update('/settings', {
+                value: +value.value,
+                floor: +floor.value,
+                plan: +plan.value,
+              })
+            "
+          >
+            Save settings
+          </button>
+        }
+      </form>
+    </article>
+  }
+}
