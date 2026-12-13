@@ -254,16 +254,24 @@ export class ToolsComponent extends WorkspaceView {
     a.click();
     URL.revokeObjectURL(a.href);
   }
-  connect(key: HTMLInputElement) {
+  connect(key: HTMLInputElement, verifyOnly = false) {
     const ads = this.key === "google-ads";
     this.perform(async () => {
       this.google.set(undefined);
       this.message.set("");
       const headers = { "X-Operator-Key": key.value };
       key.value = "";
+      const endpoint = this.api.base + "/google/" + (ads ? "ads" : "sheets");
+      if (verifyOnly) {
+        const result = await this.api.request<{message:string}>(
+          "POST", endpoint + "/verify", {}, headers,
+        );
+        this.message.set(result.message);
+        return;
+      }
       const r = await this.api.request<{ rows: LiveCampaign[] | number }>(
         "POST",
-        this.api.base + "/google/" + (ads ? "ads" : "sheets") + this.query,
+        endpoint + this.query,
         {},
         headers,
       );

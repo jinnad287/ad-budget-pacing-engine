@@ -36,8 +36,12 @@ export class WorkspaceComponent extends WorkspaceView {
     super();
     this.api.load();
   }
-  logout() {
-    this.api.reset();
-    this.api.auth.logout();
+  async logout() {
+    try {
+      await this.api.auth.logout();
+      this.api.reset();
+    } catch {
+      this.api.error.set("Sign-out failed. Check your connection and retry.");
+    }
   }
 }

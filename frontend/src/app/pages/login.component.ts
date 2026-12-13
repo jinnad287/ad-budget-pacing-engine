@@ -20,7 +20,7 @@ import { Activity, LucideAngularModule } from "lucide-angular";
             type="email"
             required
             #email
-            placeholder="admin@agency-demo.io"
+            placeholder="you@example.com"
             autocomplete="username"
         /></label>
         <label
@@ -35,23 +35,25 @@ import { Activity, LucideAngularModule } from "lucide-angular";
       @if (error()) {
         <p role="alert">{{ error() }}</p>
       }
-      <h3>Explore the demo</h3>
-      @for (role of roles; track role[0]) {
-        <button
-          class="pick"
-          [disabled]="busy()"
-          (click)="login(role[1] + '@agency-demo.io', role[0] + 'Pass123!')"
-        >
-          <strong>{{ role[0] }}</strong><small>{{ role[2] }}</small>
-        </button>
+      @if (auth.demo()) {
+        <h3>Explore the demo</h3>
+        @for (role of roles; track role[0]) {
+          <button
+            class="pick"
+            [disabled]="busy()"
+            (click)="login(role[1] + '@agency-demo.io', role[0] + 'Pass123!')"
+          >
+            <strong>{{ role[0] }}</strong><small>{{ role[2] }}</small>
+          </button>
+        }
+        <p>Demo accounts use synthetic campaign data.</p>
       }
-      <p>Synthetic data only. No real ad accounts are connected.</p>
     </section>
   </main>`,
 })
 export class LoginComponent {
   icon = Activity;
-  private auth = inject(AuthService);
+  auth = inject(AuthService);
   private api = inject(ApiService);
   private router = inject(Router);
   busy = signal(false);
@@ -61,15 +63,23 @@ export class LoginComponent {
     ["Editor", "manager", "Build rules and run previews"],
     ["Viewer", "analyst", "Inspect reports and audit history"],
   ];
+  constructor() {
+    this.auth.loadConfig();
+  }
+
   async login(email: string, password: string) {
     this.busy.set(true);
     try {
       this.api.reset();
       await this.auth.login(email, password);
       await this.router.navigateByUrl("/portfolio");
-    } catch {
+    } catch (err: any) {
       this.error.set(
-        "Sign-in failed. Check your credentials and API connection.",
+        err.status === 429
+          ? "Too many attempts. Retry in " +
+              (err.headers.get("Retry-After") || 60) +
+              " seconds."
+          : "Sign-in failed. Check your credentials and API connection.",
       );
     } finally {
       this.busy.set(false);

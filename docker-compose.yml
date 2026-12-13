@@ -30,6 +30,9 @@ services:
       GOOGLE_MANAGER_ID: ${GOOGLE_MANAGER_ID:-}
       GOOGLE_ADS_VERSION: ${GOOGLE_ADS_VERSION:-}
       GOOGLE_SHEET_ID: ${GOOGLE_SHEET_ID:-}
+      DEMO_MODE: "${DEMO_MODE:-1}"
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:4200}
@@ -41,7 +44,7 @@ services:
       mock-ads-api:
         condition: service_started
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/openapi.json')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/ready')"]
       interval: 4s
       timeout: 3s
       retries: 20

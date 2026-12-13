@@ -7,8 +7,10 @@ import { DashboardComponent } from "./pages/dashboard.component";
 import { RulesComponent } from "./pages/rules.component";
 import { ToolsComponent } from "./pages/tools.component";
 import { areas } from "./navigation";
-const signedIn: CanActivateFn = () =>
-  !!inject(AuthService).user() || inject(Router).parseUrl("/login");
+const signedIn: CanActivateFn = async () => {
+  const router = inject(Router);
+  return (await inject(AuthService).restore()) || router.parseUrl("/login");
+};
 export const routes: Routes = [
   { path: "login", component: LoginComponent },
   {

@@ -3,6 +3,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Header
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
+from ..access import DEMO_MODE
 from ..database import session, current, admin, account, editor
 from ..models import Advertiser, User
 from ..worker.scheduler import generate
@@ -41,8 +42,9 @@ def insights(
         ),
         members=(
             read(
-                "SELECT id,email,role FROM users WHERE org=:org ORDER BY id",
+                "SELECT id,email,role FROM users WHERE org=:org AND (:demo OR NOT demo) ORDER BY id",
                 org=user.org,
+                demo=DEMO_MODE,
             )
             if user.role == "admin"
             else []
@@ -93,8 +95,10 @@ def role(
     db=Depends(session),
 ):
     other = db.scalar(select(User).filter_by(org=user.org, id=uid))
-    if not other or user.id == uid:
+    if not other or user.id == uid or (other.demo and not DEMO_MODE):
         raise HTTPException(409, "Choose another member of your organization.")
+    if other.role != role:
+        db.execute(text("DELETE FROM auth_sessions WHERE user_id=:uid"), {"uid": uid})
     other.role = role
     db.commit()
     return dict(saved=True)
@@ -188,3 +192,15 @@ def integrate(
         ]
     db.close()
     return google.call(a.id, kind, x_operator_key, rows)
+
+
+@router.post(base + "/google/{kind}/verify")
+def verify_connection(
+    kind: Literal["ads", "sheets"],
+    x_operator_key: str = Header(),
+    a=Depends(account),
+    user=Depends(admin),
+    db=Depends(session),
+):
+    db.close()
+    return google.call(a.id, kind, x_operator_key, verify_only=True)

@@ -23,7 +23,7 @@ def available(aid, kind):
     )
 
 
-def call(aid, kind, key, data=None, client=None):
+def call(aid, kind, key, data=None, client=None, *, verify_only=False):
     if not available(aid, kind):
         raise HTTPException(409, "Configure server credentials for this account first.")
     if not hmac.compare_digest(
@@ -45,6 +45,18 @@ def call(aid, kind, key, data=None, client=None):
             headers = {"Authorization": "Bearer " + res.json()["access_token"]}
             if kind == "sheets":
                 sheet = quote(os.environ["GOOGLE_SHEET_ID"], safe="")
+                if verify_only:
+                    res = http.get(
+                        f"https://sheets.googleapis.com/v4/spreadsheets/{sheet}",
+                        headers=headers,
+                        params={"fields": "spreadsheetId"},
+                    )
+                    res.raise_for_status()
+                    if res.json()["spreadsheetId"] != os.environ["GOOGLE_SHEET_ID"]:
+                        raise ValueError("Unexpected spreadsheet")
+                    return {
+                        "message": "Google Sheets read access verified. Write access requires an export."
+                    }
                 res = http.post(
                     f"https://sheets.googleapis.com/v4/spreadsheets/{sheet}/values/A:H:append",
                     headers=headers,
@@ -64,14 +76,23 @@ def call(aid, kind, key, data=None, client=None):
                 headers["login-customer-id"] = os.environ["GOOGLE_MANAGER_ID"].replace(
                     "-", ""
                 )
-            version = os.getenv("GOOGLE_ADS_VERSION", "v26")
+            version = os.getenv("GOOGLE_ADS_VERSION") or "v26"
+            if not re.fullmatch(r"v[0-9]+", version):
+                raise ValueError()
             query = "SELECT campaign.id, campaign.name, customer.currency_code, metrics.cost_micros, metrics.clicks, metrics.conversions, metrics.conversions_value FROM campaign WHERE segments.date DURING LAST_30_DAYS ORDER BY metrics.cost_micros DESC LIMIT 100"
+            if verify_only:
+                query = "SELECT customer.id FROM customer LIMIT 1"
             res = http.post(
                 f"https://googleads.googleapis.com/{version}/customers/{customer}/googleAds:search",
                 headers=headers,
                 json={"query": query},
             )
             res.raise_for_status()
+            if verify_only:
+                rows = res.json()["results"]
+                if not rows or str(rows[0]["customer"]["id"]) != customer:
+                    raise ValueError("Unexpected customer")
+                return {"message": "Google Ads customer read access verified."}
             return dict(
                 rows=[
                     dict(

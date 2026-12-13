@@ -22,6 +22,7 @@ jobs:
       JWT_SECRET: test-only-signing-key-for-isolated-ci-database
       POSTGRES_PASSWORD: ci-only
       RUN_DB_TESTS: "1"
+      DEMO_MODE: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,47 +32,87 @@ jobs:
         with:
           node-version: "22"
       - run: pip install -r backend/requirements.txt
-      - run: |
+      - name: Validate database migration cycle on disposable PostgreSQL
+        run: |
+          alembic -c db/alembic.ini upgrade head
+          alembic -c db/alembic.ini downgrade 0001_baseline
           python db/seed.py
+          alembic -c db/alembic.ini current
+      - name: Run backend tests and SQL benchmark
+        run: |
           uvicorn main:app --app-dir mock-ads-api --port 8001 &
+          mock_pid=$!
+          trap 'kill "$mock_pid"' EXIT
           curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:8001/openapi.json >/dev/null
           python -m unittest discover -s backend/tests -v
           python -m backend.benchmark
       - run: npm --prefix frontend ci && npm --prefix frontend run build
+      - name: Install Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
       - name: Validate Compose and build the deployment image
         run: |
           docker compose config -q
           docker build -t adpulse:test .
       - name: Smoke test the packaged dashboard and API
         run: |
-          docker run -d --name adpulse-ci --network host -e DATABASE_URL -e JWT_SECRET -e SCHEDULER=0 adpulse:test
+          docker run -d --name adpulse-ci --network host -e DATABASE_URL -e JWT_SECRET -e DEMO_MODE -e SCHEDULER=0 adpulse:test
           trap 'docker logs adpulse-ci; docker rm -f adpulse-ci' EXIT
           curl -fsS --retry 12 --retry-connrefused --retry-delay 2 http://127.0.0.1:8080/dashboard | grep -q 'app-root'
-          curl -fsS http://127.0.0.1:8080/openapi.json | grep -q '/approvals'
+          curl -fsS http://127.0.0.1:8080/api/ready
+          curl -fsS -o "$RUNNER_TEMP/openapi.json" http://127.0.0.1:8080/openapi.json
+          grep -q '/approvals' "$RUNNER_TEMP/openapi.json"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/accounts)" = 401
+          npm --prefix frontend run test:e2e
+      - name: Archive verified image for deployment
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        run: docker save -o adpulse.tar adpulse:test
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        with:
+          name: adpulse-image
+          path: adpulse.tar
+          retention-days: 1
   deploy:
     needs: test
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     environment: cloud-run
+    concurrency: adpulse-cloud-run
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
+    env:
+      PROJECT: ${{ vars.GCP_PROJECT }}
+      REGION: ${{ vars.GCP_REGION }}
+      INSTANCE: ${{ vars.CLOUD_SQL_INSTANCE }}
+      SERVICE_ACCOUNT: ${{ vars.RUNTIME_ACCOUNT }}
+      REPOSITORY: ${{ vars.ARTIFACT_REPOSITORY }}
+      GOOGLE_INTEGRATIONS: ${{ vars.GOOGLE_INTEGRATIONS }}
+      USE_MANAGER: ${{ vars.USE_MANAGER }}
     steps:
       - uses: actions/checkout@v4
+      - name: Check deployment settings
+        env:
+          WIF_PROVIDER: ${{ vars.WIF_PROVIDER }}
+          DEPLOYER: ${{ vars.DEPLOYER }}
+        run: |
+          missing=()
+          for key in PROJECT REGION INSTANCE SERVICE_ACCOUNT REPOSITORY WIF_PROVIDER DEPLOYER; do
+            if [[ -z "${!key}" ]]; then missing+=("$key"); fi
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::Missing deployment settings: ${missing[*]}"
+            exit 2
+          fi
+      - uses: actions/download-artifact@v4
+        with:
+          name: adpulse-image
+      - run: docker load -i adpulse.tar
       - uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ vars.WIF_PROVIDER }}
           service_account: ${{ vars.DEPLOYER }}
       - uses: google-github-actions/setup-gcloud@v3
-      - name: Deploy private demo
-        env:
-          PROJECT: ${{ vars.GCP_PROJECT }}
-          REGION: ${{ vars.GCP_REGION }}
-          INSTANCE: ${{ vars.CLOUD_SQL_INSTANCE }}
-          SERVICE_ACCOUNT: ${{ vars.RUNTIME_ACCOUNT }}
-        run: |
-          gcloud run deploy adpulse --source . --project "$PROJECT" --region "$REGION" \
-            --no-allow-unauthenticated --service-account "$SERVICE_ACCOUNT" \
-            --set-cloudsql-instances "$INSTANCE" --min-instances 1 --max-instances 1 \
-            --no-cpu-throttling --set-secrets DATABASE_URL=adpulse-db:latest,JWT_SECRET=adpulse-jwt:latest --quiet
+      - name: Deploy tested image to private Cloud Run
+        run: ./ops/deploy.sh

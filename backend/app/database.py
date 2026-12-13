@@ -1,16 +1,12 @@
 import hashlib, hmac, os, secrets
-from datetime import datetime, timezone, timedelta
-import jwt
-from sqlalchemy import create_engine, select
+from . import access
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from .models import User, Advertiser
 
 engine = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
-SECRET = os.environ["JWT_SECRET"]
-if len(SECRET) < 32:
-    raise RuntimeError("Set a unique JWT_SECRET of at least 32 characters")
 
 
 def session():
@@ -31,31 +27,39 @@ def verify(password, hashed):
     return hmac.compare_digest(hashed, password_hash(password, hashed.split(":")[0]))
 
 
-def issue(user):
-    return jwt.encode(
-        dict(sub=str(user.id), exp=datetime.now(timezone.utc) + timedelta(hours=2)),
-        SECRET,
-        algorithm="HS256",
-    )
-
-
 def current(
+    request: Request,
     db: Session = Depends(session),
     auth: HTTPAuthorizationCredentials = Depends(HTTPBearer(auto_error=False)),
 ):
-    try:
-        claims = jwt.decode(
-            auth.credentials if auth else "",
-            SECRET,
-            algorithms=["HS256"],
-            options={"require": ["exp", "sub"]},
-        )
-        user = db.get(User, int(claims["sub"]))
-        if user:
-            return user
-    except (jwt.InvalidTokenError, ValueError):
-        pass
-    raise HTTPException(401, "Sign in again")
+    # An identity proxy may attach its own bearer header to browser requests.
+    cookie = request.cookies.get(access.COOKIE)
+    if cookie and request.headers.get("X-AdPulse-Request") == "1":
+        auth = None
+    token = auth.credentials if auth else cookie
+    if not token:
+        raise HTTPException(401, "Sign in again")
+    if not auth and request.method not in ("GET", "HEAD"):
+        access.require_browser_header(request)
+    claims = access.decode(token)
+    uid = int(claims["sub"])
+    access.quota(db, "user", uid, 240)
+    if "/google/" in request.url.path or request.url.path.endswith("/sync"):
+        access.quota(db, "external", uid, 15)
+    active = db.scalar(
+        text(
+            """
+        SELECT 1 FROM auth_sessions
+        WHERE id=:sid AND user_id=:uid AND expires>now()
+    """
+        ),
+        {"sid": claims["jti"], "uid": uid},
+    )
+    user = db.get(User, uid) if active else None
+    if not user or (user.demo and not access.DEMO_MODE):
+        raise HTTPException(401, "Sign in again")
+    request.state.session_id = claims["jti"]
+    return user
 
 
 def editor(user=Depends(current)):

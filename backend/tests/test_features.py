@@ -1,4 +1,4 @@
-import os, unittest, httpx
+import os, unittest, httpx, json
 from unittest.mock import patch
 from backend.app.services.intelligence import optimize, backtest, diagnosis
 from backend.app.services.google import call
@@ -28,9 +28,19 @@ class Logic(unittest.TestCase):
                 return httpx.Response(200, json={"access_token": "test"})
             self.assertEqual(r.headers["Authorization"], "Bearer test")
             if r.url.host == "sheets.googleapis.com":
+                if r.method == "GET":
+                    self.assertEqual(r.url.params["fields"], "spreadsheetId")
+                    return httpx.Response(200, json={"spreadsheetId": "test"})
                 self.assertIn("RAW", str(r.url))
                 return httpx.Response(200, json={"updates": {"updatedRows": 1}})
             self.assertIn("googleAds:search", r.url.path)
+            if (
+                json.loads(r.content)["query"]
+                == "SELECT customer.id FROM customer LIMIT 1"
+            ):
+                return httpx.Response(
+                    200, json={"results": [{"customer": {"id": "1234567890"}}]}
+                )
             return httpx.Response(
                 200,
                 json={
@@ -63,6 +73,9 @@ class Logic(unittest.TestCase):
             def client():
                 return httpx.Client(transport=httpx.MockTransport(provider))
 
+            for service in ("ads", "sheets"):
+                result = call(1, service, "test", client=client(), verify_only=True)
+                self.assertIn("verified", result["message"])
             self.assertEqual(
                 call(1, "ads", "test", client=client())["rows"][0]["spend"], 1
             )

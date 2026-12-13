@@ -49,7 +49,6 @@ export interface Report extends Omit<Account, "id"> {
 }
 
 export interface User {
-  access_token: string;
   role: "admin" | "editor" | "viewer";
   email: string;
 }

@@ -1,3 +1,4 @@
+from sqlalchemy import Boolean
 from sqlalchemy import (
     Column,
     Integer,
@@ -29,6 +30,7 @@ class User(Base):
     email = Column(String, unique=True)
     role = Column(String)
     password_hash = Column(String)
+    demo = Column(Boolean, nullable=False, default=False)
 
 
 class Advertiser(Base):

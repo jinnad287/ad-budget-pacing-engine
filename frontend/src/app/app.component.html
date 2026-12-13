@@ -24,7 +24,7 @@
       >
     }
     <div class="profile">
-      <span class="demo">{{ api.auth.role() }} · Demo</span>
+      <span class="demo">{{ api.auth.role() }}{{ api.auth.demo() ? " · Demo" : "" }}</span>
       <p>{{ api.auth.user()?.email }}</p>
       <button (click)="logout()" [disabled]="api.busy()">
         <lucide-icon [img]="LogOut" [size]="16" />Sign out

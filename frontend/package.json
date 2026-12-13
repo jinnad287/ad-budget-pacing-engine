@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "build": "ng build",
-    "start": "ng serve --proxy-config proxy.json"
+    "start": "ng serve --proxy-config proxy.json",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@angular/common": "^21.0.0",
@@ -19,6 +20,7 @@
     "@angular/build": "^21.0.0",
     "@angular/cli": "^21.0.0",
     "@angular/compiler-cli": "^21.0.0",
+    "@playwright/test": "1.66.0",
     "typescript": "~5.9.3"
   }
 }

@@ -636,7 +636,9 @@
             type="password"
             autocomplete="off"
             placeholder="Integration operator key"
-          /><button
+          />
+          <button class="link" [disabled]="pending()" (click)="connect(keyInput, true)">Verify read access</button>
+          <button
             class="primary"
             [disabled]="pending()"
             (click)="connect(keyInput)"
@@ -672,8 +674,7 @@
       <h2>Organization members</h2>
       @if (admin) {
         <p>
-          Changing a role updates access on the next API request. Sign in again
-          to refresh the role badge.
+          Changing a role signs that member out of all active sessions.
         </p>
         @for (u of x.members; track u.id) {
           <div class="log">
