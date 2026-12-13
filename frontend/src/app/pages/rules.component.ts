@@ -1,4 +1,5 @@
-import { Component, input, signal } from "@angular/core";
+import { Component, DestroyRef, inject, input, signal } from "@angular/core";
+import { ActivatedRoute } from "@angular/router";
 import { LucideAngularModule } from "lucide-angular";
 import { WorkspaceView } from "../core/workspace-view";
 import { Diff, Rule } from "../core/models";
@@ -14,14 +15,47 @@ export class RulesComponent extends WorkspaceView {
   conditionMetric = "Always";
   operator = ">";
   threshold = 50;
+  private route = inject(ActivatedRoute);
+  private destroy = inject(DestroyRef);
+  private entries = signal<Diff[]>([]);
+  private sequence = 0;
+  loading = signal(false);
+  pageError = signal("");
+
+  constructor() {
+    super();
+    const page = this.route.snapshot.url[0]?.path;
+    if (page === "approvals" || page === "executions") {
+      this.refresh();
+      const timer = setInterval(() => {
+        if (!this.api.busy() && !this.loading()) this.refresh();
+      }, 15000);
+      this.destroy.onDestroy(() => clearInterval(timer));
+    }
+  }
+
   get events() {
-    return this.d.audit.filter((e) =>
-      this.page === "approvals"
-        ? this.eligible(e)
-        : this.page === "executions"
-          ? e.action === "LIVE"
-          : true,
-    );
+    return this.page === "audit" ? this.d.audit : this.entries();
+  }
+
+  async refresh() {
+    const request = ++this.sequence;
+    this.loading.set(true);
+    try {
+      const rows = await this.api.request<Diff[]>("GET", this.api.base + "/" + this.route.snapshot.url[0].path);
+      if (request !== this.sequence || this.destroy.destroyed) return;
+      this.entries.set(rows);
+      this.pageError.set("");
+      const selected = this.diff();
+      if (selected && !rows.some(row => row.id === selected.id)) {
+        this.diff.set(undefined);
+        this.notice.set("This preview is no longer available. Run a new preview to continue.");
+      }
+    } catch {
+      this.pageError.set("Could not refresh this list. Retry to get the latest results.");
+    } finally {
+      if (request === this.sequence) this.loading.set(false);
+    }
   }
 
   diff = signal<Diff | undefined>(undefined);
@@ -56,19 +90,9 @@ export class RulesComponent extends WorkspaceView {
       this.notice.set("Applied preview #" + entry.id + " to the demo budget.");
       this.diff.set(undefined);
     }
+    await this.refresh();
   }
-  eligible(entry: Diff) {
-    return (
-      entry.action === "DRY_RUN" &&
-      this.d.rules.some(
-        (r) =>
-          r.id === entry.rule_id &&
-          r.version === entry.version &&
-          r.status === "DRY_RUN",
-      ) &&
-      this.d.audit.find((a) => a.rule_id === entry.rule_id)?.id === entry.id
-    );
-  }
+
   async sync() {
     this.notice.set("");
     if (await this.api.action("POST", "/sync"))

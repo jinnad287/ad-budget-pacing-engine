@@ -1,6 +1,24 @@
-# AdPulse · Multi-account ad budget pacing and anomaly engine
+# AdPulse
 
-AdPulse helps an agency review spending, investigate unusual campaign performance and preview a budget reduction. The fixture freezes reporting at April 15, 2026. All advertiser data is simulated. The demo includes public credentials and should stay on localhost.
+[![Build and tests](https://github.com/jinnad287/ad-budget-pacing-engine/actions/workflows/adpulse.yml/badge.svg?branch=main)](https://github.com/jinnad287/ad-budget-pacing-engine/actions/workflows/adpulse.yml)
+
+AdPulse helps advertising teams spot budget overruns, investigate changes in campaign performance and review proposed budget adjustments. It uses Angular and TypeScript for the dashboard, Python and FastAPI for reporting and automation, and PostgreSQL for time-series analysis.
+
+[Quick start](#quick-start) · [Demo walkthrough](#walkthrough) · [Architecture](#architecture) · [Tests](#verification) · [SQL benchmark](#database-benchmark)
+
+![Northstar Retail dashboard showing 120% pacing, a $37,500 forecast and three anomaly alerts](docs/dashboard.png)
+
+## Quick start
+
+With Docker Compose v2 and OpenSSL installed, run these commands in a fresh checkout.
+
+```sh
+cp .env.example .env
+export JWT_SECRET="$(openssl rand -hex 32)"
+docker compose up --build
+```
+
+Open [AdPulse](http://127.0.0.1:4200/login), choose **Editor**, and select **Northstar Retail**. The demo uses synthetic data through April 15, 2026. All budget adjustments affect the local ledger. The [native setup](#native-launch) runs the same demo with Python, Node and PostgreSQL.
 
 ## Architecture
 
@@ -40,7 +58,7 @@ Sign in as Admin to see all eight sections. The left navigation switches section
 - Anomalies use the final day of the selected range against the previous seven days. Driver analysis compares that day with ratios of pooled prior-week totals. It explains arithmetic changes and suggests checks. It cannot establish causation.
 - The optimizer sorts campaigns by conversions per unit of spend, then transfers daily budget from the lowest to the highest efficiency subject to symmetric bounds of 1–30%. It preserves the total in cents, skips campaigns below 30 clicks, and assumes constant marginal returns with full budget utilization. It never applies the allocation.
 - Forecast backtesting rolls forward one day per trial. Each forecast uses only the seven days before the held-out week. The reported mean absolute error is in account currency and uses overlapping windows.
-- Conditions are evaluated at preview and again at approval on the fixed reporting day. CTR thresholds are percentage points. A failed condition leaves a draft. Schedules cover syncs and reports only. Settings changes and syncs invalidate previous approvals.
+- Conditions are evaluated at preview and again at approval on the fixed reporting day. CTR thresholds are percentage points. A failed condition leaves a draft. Schedules cover syncs and reports only. Settings changes and syncs invalidate pending previews. The approval queue shows the latest valid preview per draft and refreshes every 15 seconds. Execution History and Audit Logs each show their latest 50 events.
 - The [scheduler](backend/app/worker/scheduler.py) polls PostgreSQL every 20 seconds while the backend runs. Jobs are committed per account. Recurring reports use the fixed demo month to date and are stored as text. No messages are sent. Run history shows the most recent 100 account jobs. The one-minute frequency is intended for a brief demonstration. Set SCHEDULER=0 to disable polling.
 
 ## Run locally
@@ -57,7 +75,7 @@ Use macOS or Linux with Bash, Python 3.11+ recommended, Node 22.12+ with npm, an
 
 The launcher installs missing dependencies, starts a private PostgreSQL cluster under .pgdata, applies the additive schema, seeds the demo and starts both FastAPI processes and Angular. The database accepts local socket connections only. Local settings are in local-env.sh. The launcher generates a new JWT secret per run unless JWT_SECRET is already set. Sign in again after restarting.
 
-Stop the web processes with Ctrl+C. Stop the database separately with `pg_ctl -D .pgdata stop`. The existing workstation checkout links .pgdata and .venv to the original workspace so it keeps earlier budget previews. A fresh checkout creates them locally.
+Stop the web processes with Ctrl+C. Stop the database separately with `pg_ctl -D .pgdata stop`.
 
 ### Docker Compose
 
@@ -95,8 +113,8 @@ There are 3 organizations, 9 users, 8 accounts, 40 campaigns and 3,600 daily row
 1. Choose Editor and open Northstar Retail. Its $30,000 April plan implies $15,000 through April 15. Actual spend is $18,000, or 120% of plan to date.
 2. Open the Spring Prospecting CPA alert. A $350 day with five conversions raised CPA to $70 against a $40 baseline. Review promotion timing and conversion delays before recommending changes.
 3. Choose Simulate budget and run a 10% reduction. The draft and audit entry record $400 → $360. Spend forecasts remain unchanged. A $40 budget reduction cannot guarantee $40 in savings.
-4. Sign in as Admin. In Rules & audit, review the preview and optionally apply it to the demo ledger. This changes the local campaign budget once. No Google Ads credentials or real spending are involved.
-5. Run Sync account to refresh the 90-day fixture. An existing draft needs a new preview after a sync. Sign in as Viewer to inspect the history without write permissions.
+4. Sign in as Admin. In **Automation → Approval Queue**, review the preview and optionally apply it to the demo ledger. This changes the local campaign budget once. No Google Ads credentials or real spending are involved.
+5. Under **Integrations → Sync Monitoring**, choose **Sync now** to refresh the 90-day fixture. An existing draft needs a new preview after a sync. Sign in as Viewer to inspect the history without write permissions.
 
 ## Engineering walkthrough
 
@@ -157,4 +175,4 @@ The [GitHub Actions workflow](.github/workflows/adpulse.yml) expects this direct
 - Enable the necessary Cloud Run, Artifact Registry, Cloud Build, SQL and Secret Manager APIs. Grant the runtime identity access to the two secrets and Cloud SQL. Configure GitHub OIDC workload identity federation for a deployer that can build, deploy and use the runtime identity. See [Google authentication for Actions](https://github.com/google-github-actions/auth) and [Cloud Run deployment options](https://cloud.google.com/sdk/gcloud/reference/run/deploy).
 - Set GitHub environment cloud-run variables WIF_PROVIDER, DEPLOYER, GCP_PROJECT, GCP_REGION, CLOUD_SQL_INSTANCE and RUNTIME_ACCOUNT. Use the full Cloud SQL connection name. Restrict deployment to trusted maintainers.
 - The root Dockerfile builds a single-service demo with Angular and FastAPI on the same origin and a loopback mock API. The workflow requests an authenticated service with one warm instance and CPU available between requests for the scheduler. This can incur charges. Keep the service private because the demo login buttons use public credentials. Use an authenticated Cloud Run proxy to view it.
-- Local verification covers the backend, Angular build, Chrome workflows, temporary SQL benchmark, simulated Google responses and combined app routing. The Docker build, hosted workflow, Cloud SQL connection and real Google calls require separate environment validation.
+- Local verification covers the backend, Angular build, Chrome workflows, temporary SQL benchmark, simulated Google responses and combined app routing. GitHub Actions checks the container build. Cloud SQL and Google API calls require credentials for live verification.

@@ -66,8 +66,16 @@
                 : "Audit log"
           }}
         </h2>
-        <small>Last 50 events · Local time</small>
+        @if (page === "approvals") {
+          <small>Valid for 15 minutes · Local time</small>
+        } @else {
+          <small>Last 50 events · Local time</small>
+        }
+        @if (page !== "audit") {
+          <button class="link" [disabled]="loading()" (click)="refresh()">Refresh</button>
+        }
       </div>
+      @if (pageError() && events.length) { <p role="alert">{{ pageError() }}</p> }
       <div class="scroll">
         <table>
           <thead>
@@ -92,7 +100,7 @@
                 <td>{{ entry.actor }}</td>
                 <td>{{ time(entry.created) }}</td>
                 <td>
-                  @if (admin && eligible(entry)) {
+                  @if (admin && page === "approvals" && !pageError()) {
                     <button class="link" (click)="diff.set(entry)">
                       Review
                     </button>
@@ -101,7 +109,7 @@
               </tr>
             } @empty {
               <tr>
-                <td colspan="6">No matching events.</td>
+                <td colspan="6">{{ loading() ? "Loading…" : pageError() || "No matching events." }}</td>
               </tr>
             }
           </tbody>

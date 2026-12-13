@@ -150,3 +150,34 @@ class Integration(unittest.TestCase):
             url + "/status", json={"status": "LIVE", "preview_id": preview["id"]}
         )
         self.assertEqual(response.status_code, 409)
+
+    def test_queue_is_independent_of_recent_audit_entries(self):
+        from unittest.mock import patch
+        from datetime import timedelta
+        from backend.app.services import rule_engine
+
+        self.login("admin", "Admin")
+        rules = self.base + "/rules"
+        rule = self.api.post(rules, json={"campaign": 10, "percent": 5}).json()
+        url = f"{rules}/{rule['id']}"
+        old = self.api.post(url + "/dry-run").json()
+        latest = self.api.post(url + "/dry-run").json()
+
+        def pending_ids():
+            return [row["id"] for row in self.api.get(self.base + "/approvals").json()]
+
+        with patch.object(rule_engine, "PREVIEW_LIFETIME", timedelta(0)):
+            self.assertNotIn(latest["id"], pending_ids())
+        self.assertNotIn(old["id"], pending_ids())
+        response = self.api.patch(
+            url + "/status", json={"status": "LIVE", "preview_id": old["id"]}
+        )
+        self.assertEqual(response.status_code, 409)
+        for _ in range(50):
+            self.api.post(
+                self.base + "/campaigns/11/preview", json={"percent": 1}
+            ).raise_for_status()
+        self.assertIn(latest["id"], pending_ids())
+        self.assertEqual(self.api.get("/api/accounts/5/approvals").status_code, 404)
+        self.api.delete(url).raise_for_status()
+        self.assertNotIn(latest["id"], pending_ids())

@@ -70,3 +70,13 @@ def approve(
 @router.get("/audit-logs", response_model=list[Entry])
 def history(a=Depends(account), db=Depends(session)):
     return engine.history(db, a)
+
+
+@router.get("/approvals", response_model=list[Entry])
+def approvals(a=Depends(account), db=Depends(session)):
+    return engine.pending(db, a)
+
+
+@router.get("/executions", response_model=list[Entry])
+def executions(a=Depends(account), db=Depends(session)):
+    return engine.history(db, a, executions_only=True)

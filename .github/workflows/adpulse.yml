@@ -38,7 +38,17 @@ jobs:
           python -m unittest discover -s backend/tests -v
           python -m backend.benchmark
       - run: npm --prefix frontend ci && npm --prefix frontend run build
-      - run: docker compose config -q && docker build -t adpulse:test .
+      - name: Validate Compose and build the deployment image
+        run: |
+          docker compose config -q
+          docker build -t adpulse:test .
+      - name: Smoke test the packaged dashboard and API
+        run: |
+          docker run -d --name adpulse-ci --network host -e DATABASE_URL -e JWT_SECRET -e SCHEDULER=0 adpulse:test
+          trap 'docker logs adpulse-ci; docker rm -f adpulse-ci' EXIT
+          curl -fsS --retry 12 --retry-connrefused --retry-delay 2 http://127.0.0.1:8080/dashboard | grep -q 'app-root'
+          curl -fsS http://127.0.0.1:8080/openapi.json | grep -q '/approvals'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/accounts)" = 401
   deploy:
     needs: test
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'

@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone, timedelta
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, func
 from ..models import Campaign, Rule, Audit, Advertiser
 from ..schemas import Entry
 
@@ -16,13 +16,46 @@ def rules(db, a):
     ).all()
 
 
-def history(db, a):
+PREVIEW_LIFETIME = timedelta(minutes=15)
+
+
+def history(db, a, executions_only=False):
+    query = select(Audit, Campaign.name).join(Campaign).where(Campaign.account == a.id)
+    if executions_only:
+        query = query.where(Audit.action == "LIVE")
+    rows = db.execute(query.order_by(Audit.id.desc()).limit(50))
+    return [Entry(**item.__dict__, name=name) for item, name in rows]
+
+
+def pending_query(account_id):
+    # Only the newest preview of each current draft is actionable.
+    latest = (
+        select(func.max(Audit.id))
+        .join(Rule, Rule.id == Audit.rule_id)
+        .join(Campaign, Campaign.id == Rule.campaign)
+        .join(Advertiser, Advertiser.id == Campaign.account)
+        .where(
+            Advertiser.id == account_id,
+            Rule.status == "DRY_RUN",
+            Audit.action == "DRY_RUN",
+            Audit.campaign == Campaign.id,
+            Audit.version == Rule.version,
+            Audit.original == Campaign.budget,
+            Audit.revision == Advertiser.revision,
+            Audit.created > datetime.now(timezone.utc) - PREVIEW_LIFETIME,
+        )
+        .group_by(Rule.id)
+        .correlate(None)
+    )
+    return select(Audit).where(Audit.id.in_(latest))
+
+
+def pending(db, a):
     rows = db.execute(
-        select(Audit, Campaign.name)
+        pending_query(a.id)
+        .add_columns(Campaign.name)
         .join(Campaign)
-        .where(Campaign.account == a.id)
         .order_by(Audit.id.desc())
-        .limit(50)
     )
     return [Entry(**item.__dict__, name=name) for item, name in rows]
 
@@ -124,17 +157,9 @@ def apply(db, a, user, rid, preview_id):
     r = draft(db, a, rid)
     c = campaign(db, a, r.campaign)
     p = db.scalar(
-        select(Audit).filter_by(
-            id=preview_id, campaign=c.id, rule_id=r.id, action="DRY_RUN"
-        )
+        pending_query(a.id).where(Audit.id == preview_id, Audit.rule_id == r.id)
     )
-    if (
-        not p
-        or p.original != c.budget
-        or p.version != r.version
-        or p.revision != a.revision
-        or p.created < datetime.now(timezone.utc) - timedelta(minutes=15)
-    ):
+    if p is None:
         raise HTTPException(409, "Run a fresh preview for this rule")
     check_condition(db, a, r)
     result = record(db, a, c, user, "LIVE", p.proposed, r)
